@@ -1,4 +1,10 @@
 ---
+// Outfit is self-hosted (same origin) so no third-party stylesheet is needed and
+// the Content-Security-Policy below can stay on 'self'.
+import "@fontsource/outfit/latin-300.css";
+import "@fontsource/outfit/latin-400.css";
+import "@fontsource/outfit/latin-600.css";
+import "@fontsource/outfit/latin-700.css";
 import "../styles/style.css";
 import "../styles/index.css";
 import "../styles/about.css";
@@ -6,6 +12,7 @@ import "../styles/skills.css";
 import "../styles/projects.css";
 import { ClientRouter } from "astro:transitions";
 import fs from "node:fs";
+import crypto from "node:crypto";
 
 const { title, description } = Astro.props;
 
@@ -35,12 +42,59 @@ const website = {
   name: "Mubashir Dawood",
   url: siteUrl,
 };
+
+// The two inline blocks below are emitted through set:html so their exact bytes
+// are known here and can be hashed for the Content-Security-Policy. Edit the
+// strings, not the rendered tags, and the hashes stay correct on their own.
+const personJson = JSON.stringify(person);
+const websiteJson = JSON.stringify(website);
+const bootScript = `
+      const theme = localStorage.getItem("theme") || "light";
+      document.documentElement.setAttribute("data-theme", theme);
+
+      // Marks the document as safe to hide pre-animation content. It runs before
+      // first paint, so revealed elements never flash in then jump. With JS off
+      // the class never lands and everything renders plainly visible.
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        document.documentElement.classList.add("motion-ready");
+      }
+    `;
+
+const sha256 = (source) =>
+  `'sha256-${crypto.createHash("sha256").update(source, "utf8").digest("base64")}'`;
+
+// GitHub Pages serves no response headers of its own, so the policy rides in a
+// meta tag, and only on the built site: `astro dev` injects its styles and HMR
+// through script-made <style> blocks that style-src 'self' would block. Check
+// any change to it against `npm run preview`, which serves the real build.
+//
+// frame-ancestors is deliberately absent: a meta element cannot carry it, and
+// browsers log an error on every page load that tries. Clickjacking protection
+// needs a real X-Frame-Options or CSP response header, which means a proxy in
+// front of Pages - add "frame-ancestors 'none'" here too the day that happens.
+const csp = !import.meta.env.PROD
+  ? null
+  : [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      `script-src 'self' ${[personJson, websiteJson, bootScript].map(sha256).join(" ")}`,
+      "style-src 'self'",
+      "img-src 'self' data:",
+      "font-src 'self'",
+      // the chatbot backend, and the ping that wakes the Simple Books demo
+      "connect-src 'self' https://portfolio-backend-smoky-seven.vercel.app https://simple-books-jyn9.onrender.com",
+      // the CV dialog's PDF, and the embedded project walkthroughs
+      "frame-src 'self' https://www.youtube-nocookie.com",
+      "form-action 'none'",
+    ].join("; ")
 ---
 
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    {csp && <meta http-equiv="Content-Security-Policy" content={csp} />}
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{title}</title>
     <meta name="description" content={description} />
@@ -56,15 +110,8 @@ const website = {
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={new URL("/assets/favicon.png", Astro.url).href} />
 
-    <script is:inline type="application/ld+json" set:html={JSON.stringify(person)} />
-    <script is:inline type="application/ld+json" set:html={JSON.stringify(website)} />
-
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <script is:inline type="application/ld+json" set:html={personJson} />
+    <script is:inline type="application/ld+json" set:html={websiteJson} />
 
     <link
       rel="icon"
@@ -79,17 +126,7 @@ const website = {
       media="(prefers-color-scheme: dark)"
     />
     <ClientRouter />
-    <script is:inline>
-      const theme = localStorage.getItem("theme") || "light";
-      document.documentElement.setAttribute("data-theme", theme);
-
-      // Marks the document as safe to hide pre-animation content. It runs before
-      // first paint, so revealed elements never flash in then jump. With JS off
-      // the class never lands and everything renders plainly visible.
-      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        document.documentElement.classList.add("motion-ready");
-      }
-    </script>
+    <script is:inline set:html={bootScript} />
   </head>
 
   <body>
@@ -363,7 +400,7 @@ const website = {
             ></path></svg
           >
         </button>
-        <div id="chat-box" style="display: none;">
+        <div id="chat-box">
           <div id="chat-header">
             <h3>Chat Assistant</h3>
             <button id="chat-close" aria-label="Close chat">&times;</button>

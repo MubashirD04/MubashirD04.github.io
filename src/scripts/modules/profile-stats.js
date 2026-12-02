@@ -7,7 +7,9 @@ export function setupProfileStats() {
         entries.forEach(entry => {
             if (entry.isIntersecting) {
                 fillBars.forEach(bar => {
-                    const val = bar.style.getPropertyValue('--val');
+                    // Read from data-val, not an inline style attribute, so the
+                    // page needs no style-src 'unsafe-inline' in its CSP.
+                    const val = bar.dataset.val;
                     if (val) {
                         bar.style.width = val.trim();
                     }
